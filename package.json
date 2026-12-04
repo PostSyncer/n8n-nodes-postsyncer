@@ -1,0 +1,65 @@
+{
+  "name": "n8n-nodes-postsyncer",
+  "version": "1.0.0",
+  "description": "Official n8n community node for PostSyncer — schedule, publish, manage media, reply to comments, track analytics, and receive webhooks across 14+ social networks.",
+  "keywords": [
+    "n8n-community-node-package",
+    "postsyncer",
+    "social-media",
+    "scheduling",
+    "automation",
+    "instagram",
+    "tiktok",
+    "linkedin",
+    "youtube",
+    "facebook",
+    "threads",
+    "bluesky"
+  ],
+  "license": "MIT",
+  "homepage": "https://postsyncer.com",
+  "author": {
+    "name": "PostSyncer",
+    "email": "support@postsyncer.com",
+    "url": "https://postsyncer.com"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/PostSyncer/n8n-nodes-postsyncer.git"
+  },
+  "scripts": {
+    "build": "tsc && cp nodes/PostSyncer/postsyncer.svg nodes/PostSyncer/PostSyncer.node.json nodes/PostSyncer/PostSyncerTrigger.node.json dist/nodes/PostSyncer/",
+    "dev": "tsc --watch",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "npm run build && npm test"
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
+  "n8n": {
+    "n8nNodesApiVersion": 1,
+    "strict": true,
+    "credentials": [
+      "dist/credentials/PostSyncerApi.credentials.js"
+    ],
+    "nodes": [
+      "dist/nodes/PostSyncer/PostSyncer.node.js",
+      "dist/nodes/PostSyncer/PostSyncerTrigger.node.js"
+    ]
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "n8n-workflow": "^1.82.0",
+    "typescript": "^5.8.0",
+    "vitest": "^3.1.0"
+  },
+  "peerDependencies": {
+    "n8n-workflow": "*"
+  },
+  "engines": {
+    "node": ">=20.15"
+  }
+}

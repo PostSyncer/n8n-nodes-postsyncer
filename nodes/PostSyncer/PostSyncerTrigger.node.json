@@ -1,0 +1,27 @@
+{
+  "node": "n8n-nodes-postsyncer.postSyncerTrigger",
+  "nodeVersion": "1.0",
+  "codexVersion": "1.0",
+  "categories": [
+    "Marketing & Content",
+    "Communication"
+  ],
+  "resources": {
+    "credentialDocumentation": [
+      {
+        "url": "https://postsyncer.com/docs/essentials/authentication"
+      }
+    ],
+    "primaryDocumentation": [
+      {
+        "url": "https://postsyncer.com/docs/webhooks/events"
+      }
+    ]
+  },
+  "alias": [
+    "social media",
+    "webhook",
+    "post published",
+    "comment received"
+  ]
+}
