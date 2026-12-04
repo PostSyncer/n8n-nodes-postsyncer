@@ -686,9 +686,6 @@ export class PostSyncer implements INodeType {
 					});
 					continue;
 				}
-				if (error instanceof NodeOperationError || error instanceof NodeApiError) {
-					throw error;
-				}
 				throw new NodeApiError(this.getNode(), error as JsonObject, { itemIndex: i });
 			}
 		}

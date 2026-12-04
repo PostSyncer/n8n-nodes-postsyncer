@@ -1,6 +1,6 @@
 {
   "name": "n8n-nodes-postsyncer",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Official n8n community node for PostSyncer — schedule, publish, manage media, reply to comments, track analytics, and receive webhooks across 14+ social networks.",
   "keywords": [
     "n8n-community-node-package",
