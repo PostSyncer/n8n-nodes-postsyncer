@@ -7,8 +7,9 @@ import type {
 	INodePropertyOptions,
 	INodeType,
 	INodeTypeDescription,
+	JsonObject,
 } from 'n8n-workflow';
-import { NodeOperationError } from 'n8n-workflow';
+import { NodeApiError, NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 import { buildCreatePostBody, parseMediaEntries } from './postBuilder';
 
 async function apiRequest(
@@ -49,7 +50,10 @@ export class PostSyncer implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'PostSyncer',
 		name: 'postSyncer',
-		icon: 'file:postsyncer.svg',
+		icon: {
+			light: 'file:postsyncer.svg',
+			dark: 'file:postsyncer.dark.svg',
+		},
 		group: ['transform'],
 		version: 1,
 		subtitle: '={{$parameter["operation"] + ": " + $parameter["resource"]}}',
@@ -57,8 +61,8 @@ export class PostSyncer implements INodeType {
 		defaults: {
 			name: 'PostSyncer',
 		},
-		inputs: ['main'],
-		outputs: ['main'],
+		inputs: [NodeConnectionTypes.Main],
+		outputs: [NodeConnectionTypes.Main],
 		usableAsTool: true,
 		credentials: [
 			{
@@ -94,7 +98,7 @@ export class PostSyncer implements INodeType {
 					{ name: 'Create', value: 'create', action: 'Create a post', description: 'Create, schedule, or publish a social post' },
 					{ name: 'Delete', value: 'delete', action: 'Delete a post', description: 'Delete a post by ID' },
 					{ name: 'Get', value: 'get', action: 'Get a post', description: 'Get a post by ID' },
-					{ name: 'Get Many', value: 'getAll', action: 'List posts', description: 'List posts with optional filters' },
+					{ name: 'Get Many', value: 'getAll', action: 'Get many posts', description: 'List posts with optional filters' },
 					{ name: 'Retry', value: 'retry', action: 'Retry a failed post', description: 'Retry publishing a failed post' },
 					{ name: 'Update', value: 'update', action: 'Update a post', description: 'Update an existing post' },
 				],
@@ -110,8 +114,8 @@ export class PostSyncer implements INodeType {
 				displayOptions: { show: { resource: ['media'] } },
 				options: [
 					{ name: 'Delete', value: 'delete', action: 'Delete a media item', description: 'Delete a media item by ID' },
-					{ name: 'Get Many', value: 'getAll', action: 'List media', description: 'List files in the media library' },
-					{ name: 'Import From URL', value: 'importUrl', action: 'Import media from URLs', description: 'Import images, videos, or documents from public URLs, Drive, Dropbox, or social links' },
+					{ name: 'Get Many', value: 'getAll', action: 'Get many media', description: 'List files in the media library' },
+					{ name: 'Import From URL', value: 'importUrl', action: 'Import media from links', description: 'Import images, videos, or documents from public URLs, Drive, Dropbox, or social links' },
 				],
 				default: 'importUrl',
 			},
@@ -125,7 +129,7 @@ export class PostSyncer implements INodeType {
 				displayOptions: { show: { resource: ['account'] } },
 				options: [
 					{ name: 'Create Connect Link', value: 'createConnectLink', action: 'Create an account connect link', description: 'Generate a client link to connect a social account without logging in' },
-					{ name: 'Get Many', value: 'getAll', action: 'List accounts', description: 'List connected social accounts' },
+					{ name: 'Get Many', value: 'getAll', action: 'Get many accounts', description: 'List connected social accounts' },
 				],
 				default: 'getAll',
 			},
@@ -138,7 +142,7 @@ export class PostSyncer implements INodeType {
 				noDataExpression: true,
 				displayOptions: { show: { resource: ['workspace'] } },
 				options: [
-					{ name: 'Get Many', value: 'getAll', action: 'List workspaces', description: 'List workspaces the API key can access' },
+					{ name: 'Get Many', value: 'getAll', action: 'Get many workspaces', description: 'List workspaces the API key can access' },
 				],
 				default: 'getAll',
 			},
@@ -152,7 +156,7 @@ export class PostSyncer implements INodeType {
 				displayOptions: { show: { resource: ['comment'] } },
 				options: [
 					{ name: 'Create / Reply', value: 'create', action: 'Create or reply to a comment', description: 'Add a team comment or reply to a social comment' },
-					{ name: 'Get Many', value: 'getAll', action: 'List comments', description: 'List comments on a post' },
+					{ name: 'Get Many', value: 'getAll', action: 'Get many comments', description: 'List comments on a post' },
 				],
 				default: 'getAll',
 			},
@@ -186,10 +190,10 @@ export class PostSyncer implements INodeType {
 						operation: ['create', 'update', 'importUrl', 'createConnectLink'],
 					},
 				},
-				description: 'Workspace to act in. Choose from the list or specify an ID using an expression.',
+				description: 'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
 			},
 			{
-				displayName: 'Workspace Name or ID (Optional)',
+				displayName: 'Workspace Name or ID',
 				name: 'optionalWorkspaceId',
 				type: 'options',
 				typeOptions: { loadOptionsMethod: 'getWorkspaces' },
@@ -200,7 +204,7 @@ export class PostSyncer implements INodeType {
 						operation: ['getAll'],
 					},
 				},
-				description: 'Filter results to a single workspace. Leave blank for all accessible workspaces.',
+				description: 'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
 			},
 
 			// ── Post: Create / Update fields ───────────────────────────────
@@ -260,7 +264,7 @@ export class PostSyncer implements INodeType {
 				displayOptions: {
 					show: { resource: ['post'], operation: ['create', 'update'] },
 				},
-				description: 'Social accounts to publish to. Leave empty to use the workspace default accounts.',
+				description: 'Choose from the list, or specify IDs using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
 			},
 			{
 				displayName: 'Media URLs or Library IDs',
@@ -282,6 +286,42 @@ export class PostSyncer implements INodeType {
 					show: { resource: ['post'], operation: ['create', 'update'] },
 				},
 				options: [
+					{
+						displayName: 'Campaign ID',
+						name: 'campaignId',
+						type: 'number',
+						default: 0,
+						description: 'Optional campaign ID (paid plans)',
+					},
+					{
+						displayName: 'First Comment',
+						name: 'firstComment',
+						type: 'string',
+						typeOptions: { rows: 2 },
+						default: '',
+						description: 'Optional first comment posted after the post goes live',
+					},
+					{
+						displayName: 'First Comment Delay (Minutes)',
+						name: 'firstCommentDelay',
+						type: 'number',
+						typeOptions: { minValue: 0, maxValue: 10080 },
+						default: 1,
+					},
+					{
+						displayName: 'Idempotency Key',
+						name: 'idempotencyKey',
+						type: 'string',
+						default: '',
+						description: 'Optional key (up to 128 chars) so retries return the original post instead of duplicating it',
+					},
+					{
+						displayName: 'Label IDs (Comma-Separated)',
+						name: 'labels',
+						type: 'string',
+						default: '',
+						description: 'Optional comma-separated label IDs (paid plans)',
+					},
 					{
 						displayName: 'Schedule Date (YYYY-MM-DD)',
 						name: 'scheduleDate',
@@ -307,47 +347,11 @@ export class PostSyncer implements INodeType {
 						description: 'IANA timezone for schedule date/time (defaults to workspace timezone)',
 					},
 					{
-						displayName: 'First Comment',
-						name: 'firstComment',
-						type: 'string',
-						typeOptions: { rows: 2 },
-						default: '',
-						description: 'Optional first comment posted after the post goes live',
-					},
-					{
-						displayName: 'First Comment Delay (Minutes)',
-						name: 'firstCommentDelay',
-						type: 'number',
-						typeOptions: { minValue: 0, maxValue: 10080 },
-						default: 1,
-					},
-					{
-						displayName: 'Idempotency Key',
-						name: 'idempotencyKey',
-						type: 'string',
-						default: '',
-						description: 'Optional key (up to 128 chars) so retries return the original post instead of duplicating it',
-					},
-					{
 						displayName: 'Use Account Defaults',
 						name: 'useAccountDefaults',
 						type: 'boolean',
 						default: true,
 						description: 'Whether to apply each account’s saved post defaults',
-					},
-					{
-						displayName: 'Campaign ID',
-						name: 'campaignId',
-						type: 'number',
-						default: 0,
-						description: 'Optional campaign ID (paid plans)',
-					},
-					{
-						displayName: 'Label IDs (Comma-Separated)',
-						name: 'labels',
-						type: 'string',
-						default: '',
-						description: 'Optional comma-separated label IDs (paid plans)',
 					},
 				],
 			},
@@ -362,12 +366,18 @@ export class PostSyncer implements INodeType {
 				displayOptions: { show: { resource: ['post'], operation: ['getAll'] } },
 				options: [
 					{
-						displayName: 'Status',
-						name: 'status',
-						type: 'string',
-						default: '',
-						placeholder: 'SCHEDULED,PUBLISHED',
-						description: 'Comma-separated statuses (DRAFT, IN_QUEUE, SCHEDULED, PUBLISHED, FAILED, PENDING_APPROVAL, etc.)',
+						displayName: 'Page',
+						name: 'page',
+						type: 'number',
+						typeOptions: { minValue: 1 },
+						default: 1,
+					},
+					{
+						displayName: 'Per Page',
+						name: 'per_page',
+						type: 'number',
+						typeOptions: { minValue: 1, maxValue: 100 },
+						default: 50,
 					},
 					{
 						displayName: 'Provider',
@@ -383,18 +393,12 @@ export class PostSyncer implements INodeType {
 						default: '',
 					},
 					{
-						displayName: 'Per Page',
-						name: 'per_page',
-						type: 'number',
-						typeOptions: { minValue: 1, maxValue: 100 },
-						default: 50,
-					},
-					{
-						displayName: 'Page',
-						name: 'page',
-						type: 'number',
-						typeOptions: { minValue: 1 },
-						default: 1,
+						displayName: 'Status',
+						name: 'status',
+						type: 'string',
+						default: '',
+						placeholder: 'SCHEDULED,PUBLISHED',
+						description: 'Comma-separated statuses (DRAFT, IN_QUEUE, SCHEDULED, PUBLISHED, FAILED, PENDING_APPROVAL, etc.)',
 					},
 				],
 			},
@@ -682,7 +686,10 @@ export class PostSyncer implements INodeType {
 					});
 					continue;
 				}
-				throw error;
+				if (error instanceof NodeOperationError || error instanceof NodeApiError) {
+					throw error;
+				}
+				throw new NodeApiError(this.getNode(), error as JsonObject, { itemIndex: i });
 			}
 		}
 

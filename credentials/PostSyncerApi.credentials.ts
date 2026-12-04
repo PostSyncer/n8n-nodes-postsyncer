@@ -3,12 +3,18 @@ import type {
 	ICredentialTestRequest,
 	ICredentialType,
 	INodeProperties,
+	Icon,
 } from 'n8n-workflow';
 
 export class PostSyncerApi implements ICredentialType {
 	name = 'postSyncerApi';
 
 	displayName = 'PostSyncer API';
+
+	icon: Icon = {
+		light: 'file:../nodes/PostSyncer/postsyncer.svg',
+		dark: 'file:../nodes/PostSyncer/postsyncer.dark.svg',
+	};
 
 	documentationUrl = 'https://postsyncer.com/docs/essentials/authentication';
 
@@ -41,7 +47,7 @@ export class PostSyncerApi implements ICredentialType {
 			headers: {
 				Authorization: '=Bearer {{$credentials.apiKey}}',
 				Accept: 'application/json',
-				'User-Agent': 'n8n-nodes-postsyncer/1.0.1',
+				'User-Agent': 'n8n-nodes-postsyncer/1.0.2',
 			},
 		},
 	};

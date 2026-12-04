@@ -7,7 +7,9 @@ import type {
 	INodeTypeDescription,
 	IWebhookFunctions,
 	IWebhookResponseData,
+	JsonObject,
 } from 'n8n-workflow';
+import { NodeApiError, NodeConnectionTypes } from 'n8n-workflow';
 import { verifyPostSyncerWebhookSignature } from './webhookSignature';
 
 const WEBHOOK_EVENT_OPTIONS: INodePropertyOptions[] = [
@@ -36,7 +38,10 @@ export class PostSyncerTrigger implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'PostSyncer Trigger',
 		name: 'postSyncerTrigger',
-		icon: 'file:postsyncer.svg',
+		icon: {
+			light: 'file:postsyncer.svg',
+			dark: 'file:postsyncer.dark.svg',
+		},
 		group: ['trigger'],
 		version: 1,
 		subtitle: '={{$parameter["events"].join(", ")}}',
@@ -45,7 +50,7 @@ export class PostSyncerTrigger implements INodeType {
 			name: 'PostSyncer Trigger',
 		},
 		inputs: [],
-		outputs: ['main'],
+		outputs: [NodeConnectionTypes.Main],
 		credentials: [
 			{
 				name: 'postSyncerApi',
@@ -68,7 +73,7 @@ export class PostSyncerTrigger implements INodeType {
 				typeOptions: { loadOptionsMethod: 'getWorkspaces' },
 				default: '',
 				required: true,
-				description: 'Workspace to register the webhook in',
+				description: 'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
 			},
 			{
 				displayName: 'Events',
@@ -173,8 +178,8 @@ export class PostSyncerTrigger implements INodeType {
 						url: `${baseUrl}/webhooks/${webhookData.webhookId}`,
 						json: true,
 					});
-				} catch {
-					return false;
+				} catch (error) {
+					throw new NodeApiError(this.getNode(), error as JsonObject);
 				}
 
 				delete webhookData.webhookId;
