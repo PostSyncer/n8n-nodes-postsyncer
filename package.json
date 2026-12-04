@@ -1,6 +1,6 @@
 {
   "name": "n8n-nodes-postsyncer",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Official n8n community node for PostSyncer — schedule, publish, manage media, reply to comments, track analytics, and receive webhooks across 14+ social networks.",
   "keywords": [
     "n8n-community-node-package",
@@ -25,7 +25,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/PostSyncer/n8n-nodes-postsyncer.git"
+    "url": "git+https://github.com/PostSyncer/n8n-nodes-postsyncer.git"
   },
   "scripts": {
     "build": "tsc && cp nodes/PostSyncer/postsyncer.svg nodes/PostSyncer/PostSyncer.node.json nodes/PostSyncer/PostSyncerTrigger.node.json dist/nodes/PostSyncer/",

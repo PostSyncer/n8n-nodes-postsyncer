@@ -41,7 +41,7 @@ export class PostSyncerApi implements ICredentialType {
 			headers: {
 				Authorization: '=Bearer {{$credentials.apiKey}}',
 				Accept: 'application/json',
-				'User-Agent': 'n8n-nodes-postsyncer/1.0.0',
+				'User-Agent': 'n8n-nodes-postsyncer/1.0.1',
 			},
 		},
 	};
