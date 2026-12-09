@@ -10,7 +10,9 @@ import type {
 	JsonObject,
 } from 'n8n-workflow';
 import { NodeApiError, NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
-import { buildCreatePostBody, parseMediaEntries } from './postBuilder';
+import { collectPages } from './paging';
+import { buildCreatePostBody, buildUpdatePostBody, parseMediaEntries } from './postBuilder';
+import type { CurrentPost, PostPayloadInput } from './postBuilder';
 
 async function apiRequest(
 	ctx: IExecuteFunctions | ILoadOptionsFunctions,
@@ -31,6 +33,20 @@ async function apiRequest(
 		headers,
 		json: true,
 	});
+}
+
+/**
+ * A Get Many list: every page with Return All on, else pages until Limit rows are in.
+ * The node asks for the pages itself, so the user never sets a page or a page size.
+ */
+async function getMany(ctx: IExecuteFunctions, itemIndex: number, endpoint: string, qs: IDataObject): Promise<IDataObject[]> {
+	const returnAll = ctx.getNodeParameter('returnAll', itemIndex, false) as boolean;
+	const limit = returnAll ? undefined : (ctx.getNodeParameter('limit', itemIndex, 50) as number);
+
+	return collectPages(
+		(page, perPage) => apiRequest(ctx, 'GET', endpoint, undefined, { ...qs, page, per_page: perPage }),
+		limit,
+	);
 }
 
 function parseIntList(raw: unknown): number[] {
@@ -192,38 +208,35 @@ export class PostSyncer implements INodeType {
 				},
 				description: 'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
 			},
-			{
-				displayName: 'Workspace Name or ID',
-				name: 'optionalWorkspaceId',
-				type: 'options',
-				typeOptions: { loadOptionsMethod: 'getWorkspaces' },
-				default: '',
-				displayOptions: {
-					show: {
-						resource: ['post', 'media', 'account'],
-						operation: ['getAll'],
-					},
-				},
-				description: 'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
-			},
 
 			// ── Post: Create / Update fields ───────────────────────────────
+			// One Post ID per resource: n8n hides a field when any one of its `hide` rules matches,
+			// so a single field cannot show for Comment → Create and hide for Post → Create.
 			{
 				displayName: 'Post ID',
 				name: 'postId',
 				type: 'number',
 				default: 0,
 				required: true,
-				displayOptions: {
-					show: {
-						resource: ['post', 'comment', 'analytics'],
-						operation: ['get', 'update', 'delete', 'retry', 'create', 'getAll', 'getPost'],
-					},
-					hide: {
-						resource: ['post'],
-						operation: ['create', 'getAll'],
-					},
-				},
+				displayOptions: { show: { resource: ['post'], operation: ['get', 'update', 'delete', 'retry'] } },
+				description: 'ID of the PostSyncer post',
+			},
+			{
+				displayName: 'Post ID',
+				name: 'postId',
+				type: 'number',
+				default: 0,
+				required: true,
+				displayOptions: { show: { resource: ['comment'], operation: ['create', 'getAll'] } },
+				description: 'ID of the PostSyncer post',
+			},
+			{
+				displayName: 'Post ID',
+				name: 'postId',
+				type: 'number',
+				default: 0,
+				required: true,
+				displayOptions: { show: { resource: ['analytics'], operation: ['getPost'] } },
 				description: 'ID of the PostSyncer post',
 			},
 			{
@@ -238,7 +251,7 @@ export class PostSyncer implements INodeType {
 				default: 'schedule',
 				required: true,
 				displayOptions: {
-					show: { resource: ['post'], operation: ['create', 'update'] },
+					show: { resource: ['post'], operation: ['create'] },
 				},
 			},
 			{
@@ -248,9 +261,9 @@ export class PostSyncer implements INodeType {
 				typeOptions: { rows: 4 },
 				default: '',
 				displayOptions: {
-					show: { resource: ['post'], operation: ['create', 'update'] },
+					show: { resource: ['post'], operation: ['create'] },
 				},
-				description: 'Main text of the post (required unless media is attached)',
+				description: 'Main text of the post. Required unless Media URLs or Library IDs has media.',
 			},
 			{
 				displayName: 'Account Names or IDs',
@@ -262,7 +275,7 @@ export class PostSyncer implements INodeType {
 				},
 				default: [],
 				displayOptions: {
-					show: { resource: ['post'], operation: ['create', 'update'] },
+					show: { resource: ['post'], operation: ['create'] },
 				},
 				description: 'Choose from the list, or specify IDs using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
 			},
@@ -272,7 +285,7 @@ export class PostSyncer implements INodeType {
 				type: 'string',
 				default: '',
 				displayOptions: {
-					show: { resource: ['post'], operation: ['create', 'update'] },
+					show: { resource: ['post'], operation: ['create'] },
 				},
 				description: 'Comma- or newline-separated media library IDs or public https:// URLs (Dropbox and Google Drive share links supported)',
 			},
@@ -283,7 +296,7 @@ export class PostSyncer implements INodeType {
 				placeholder: 'Add Field',
 				default: {},
 				displayOptions: {
-					show: { resource: ['post'], operation: ['create', 'update'] },
+					show: { resource: ['post'], operation: ['create'] },
 				},
 				options: [
 					{
@@ -355,6 +368,137 @@ export class PostSyncer implements INodeType {
 					},
 				],
 			},
+			{
+				displayName: 'Update Fields',
+				name: 'updateFields',
+				type: 'collection',
+				placeholder: 'Add Field',
+				default: {},
+				displayOptions: {
+					show: { resource: ['post'], operation: ['update'] },
+				},
+				options: [
+					{
+						displayName: 'Account Names or IDs',
+						name: 'accountIds',
+						type: 'multiOptions',
+						typeOptions: {
+							loadOptionsMethod: 'getAccounts',
+							loadOptionsDependsOn: ['workspaceId'],
+						},
+						default: [],
+						description: 'Choose from the list, or specify IDs using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
+					},
+					{
+						displayName: 'Campaign ID',
+						name: 'campaignId',
+						type: 'number',
+						default: 0,
+						description: 'Campaign ID (paid plans)',
+					},
+					{
+						displayName: 'First Comment',
+						name: 'firstComment',
+						type: 'string',
+						typeOptions: { rows: 2 },
+						default: '',
+						description: 'Replaces the post’s first comment, or adds one',
+					},
+					{
+						displayName: 'First Comment Delay (Minutes)',
+						name: 'firstCommentDelay',
+						type: 'number',
+						typeOptions: { minValue: 0, maxValue: 10080 },
+						default: 1,
+					},
+					{
+						displayName: 'Label IDs (Comma-Separated)',
+						name: 'labels',
+						type: 'string',
+						default: '',
+						description: 'Comma-separated label IDs (paid plans)',
+					},
+					{
+						displayName: 'Media URLs or Library IDs',
+						name: 'mediaUrls',
+						type: 'string',
+						default: '',
+						description: 'Replaces the post’s media. Comma- or newline-separated media library IDs or public https:// URLs (Dropbox and Google Drive share links supported).',
+					},
+					{
+						displayName: 'Post Text',
+						name: 'text',
+						type: 'string',
+						typeOptions: { rows: 4 },
+						default: '',
+						description: 'Replaces the post’s main text',
+					},
+					{
+						displayName: 'Schedule Date (YYYY-MM-DD)',
+						name: 'scheduleDate',
+						type: 'string',
+						default: '',
+						placeholder: '2030-03-15',
+						description: 'New date to publish, in YYYY-MM-DD format, with Schedule Time. With Schedule Type left out, the post moves to this time and stays scheduled, or stays a draft.',
+					},
+					{
+						displayName: 'Schedule Time (HH:MM 24h)',
+						name: 'scheduleTime',
+						type: 'string',
+						default: '',
+						placeholder: '09:00',
+						description: '24-hour time (HH:MM) to publish',
+					},
+					{
+						displayName: 'Schedule Timezone',
+						name: 'scheduleTimezone',
+						type: 'string',
+						default: '',
+						placeholder: 'America/New_York',
+						description: 'IANA timezone for schedule date/time (defaults to workspace timezone)',
+					},
+					{
+						displayName: 'Schedule Type',
+						name: 'scheduleType',
+						type: 'options',
+						options: [
+							{ name: 'Schedule (Time or Next Queue Slot)', value: 'schedule' },
+							{ name: 'Publish Now', value: 'publish_now' },
+							{ name: 'Save as Draft', value: 'draft' },
+						],
+						default: 'schedule',
+						description: 'Changes whether and when the post goes out. Leave it out to keep that as it is: a scheduled post keeps its time and a draft stays a draft.',
+					},
+					{
+						displayName: 'Use Account Defaults',
+						name: 'useAccountDefaults',
+						type: 'boolean',
+						default: true,
+						description: 'Whether to apply the saved post defaults of each account new to the post',
+					},
+				],
+			},
+
+			// ── Get Many: paging ───────────────────────────────────────────
+			{
+				displayName: 'Return All',
+				name: 'returnAll',
+				type: 'boolean',
+				default: false,
+				displayOptions: { show: { resource: ['post', 'media', 'comment'], operation: ['getAll'] } },
+				description: 'Whether to return all results or only up to a given limit',
+			},
+			{
+				displayName: 'Limit',
+				name: 'limit',
+				type: 'number',
+				typeOptions: { minValue: 1 },
+				default: 50,
+				displayOptions: {
+					show: { resource: ['post', 'media', 'comment'], operation: ['getAll'], returnAll: [false] },
+				},
+				description: 'Max number of results to return',
+			},
 
 			// ── Post: List filters ─────────────────────────────────────────
 			{
@@ -365,20 +509,6 @@ export class PostSyncer implements INodeType {
 				default: {},
 				displayOptions: { show: { resource: ['post'], operation: ['getAll'] } },
 				options: [
-					{
-						displayName: 'Page',
-						name: 'page',
-						type: 'number',
-						typeOptions: { minValue: 1 },
-						default: 1,
-					},
-					{
-						displayName: 'Per Page',
-						name: 'per_page',
-						type: 'number',
-						typeOptions: { minValue: 1, maxValue: 100 },
-						default: 50,
-					},
 					{
 						displayName: 'Provider',
 						name: 'provider',
@@ -400,6 +530,34 @@ export class PostSyncer implements INodeType {
 						placeholder: 'SCHEDULED,PUBLISHED',
 						description: 'Comma-separated statuses (DRAFT, IN_QUEUE, SCHEDULED, PUBLISHED, FAILED, PENDING_APPROVAL, etc.)',
 					},
+					{
+						displayName: 'Workspace Name or ID',
+						name: 'workspaceId',
+						type: 'options',
+						typeOptions: { loadOptionsMethod: 'getWorkspaces' },
+						default: '',
+						description: 'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
+					},
+				],
+			},
+
+			// ── Media and Account: List filters ────────────────────────────
+			{
+				displayName: 'Filters',
+				name: 'filters',
+				type: 'collection',
+				placeholder: 'Add Filter',
+				default: {},
+				displayOptions: { show: { resource: ['media', 'account'], operation: ['getAll'] } },
+				options: [
+					{
+						displayName: 'Workspace Name or ID',
+						name: 'workspaceId',
+						type: 'options',
+						typeOptions: { loadOptionsMethod: 'getWorkspaces' },
+						default: '',
+						description: 'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
+					},
 				],
 			},
 
@@ -415,11 +573,21 @@ export class PostSyncer implements INodeType {
 				description: 'Public file URLs, Google Drive/Dropbox share links, Unsplash URLs, or public social post links',
 			},
 			{
-				displayName: 'Folder ID (Optional)',
-				name: 'folderId',
-				type: 'number',
-				default: 0,
+				displayName: 'Additional Fields',
+				name: 'additionalFields',
+				type: 'collection',
+				placeholder: 'Add Field',
+				default: {},
 				displayOptions: { show: { resource: ['media'], operation: ['importUrl'] } },
+				options: [
+					{
+						displayName: 'Folder ID',
+						name: 'folderId',
+						type: 'number',
+						default: 0,
+						description: 'Media library folder to put the files in',
+					},
+				],
 			},
 			{
 				displayName: 'Media ID',
@@ -468,12 +636,21 @@ export class PostSyncer implements INodeType {
 				displayOptions: { show: { resource: ['comment'], operation: ['create'] } },
 			},
 			{
-				displayName: 'Parent Comment ID (For Social Replies)',
-				name: 'parentCommentId',
-				type: 'number',
-				default: 0,
+				displayName: 'Additional Fields',
+				name: 'additionalFields',
+				type: 'collection',
+				placeholder: 'Add Field',
+				default: {},
 				displayOptions: { show: { resource: ['comment'], operation: ['create'] } },
-				description: 'Set to reply to an existing social comment on its network. Leave 0 to add an internal team note.',
+				options: [
+					{
+						displayName: 'Parent Comment ID (For Social Replies)',
+						name: 'parentCommentId',
+						type: 'number',
+						default: 0,
+						description: 'Set to reply to an existing social comment on its network. Leave it out to add an internal team note.',
+					},
+				],
 			},
 
 			// ── Analytics fields ───────────────────────────────────────────
@@ -486,20 +663,28 @@ export class PostSyncer implements INodeType {
 				displayOptions: { show: { resource: ['analytics'], operation: ['getAccount'] } },
 			},
 			{
-				displayName: 'Start Date (YYYY-MM-DD)',
-				name: 'startDate',
-				type: 'string',
-				default: '',
-				placeholder: '2030-03-01',
+				displayName: 'Options',
+				name: 'options',
+				type: 'collection',
+				placeholder: 'Add option',
+				default: {},
 				displayOptions: { show: { resource: ['analytics'], operation: ['getSummary', 'getAccount'] } },
-			},
-			{
-				displayName: 'End Date (YYYY-MM-DD)',
-				name: 'endDate',
-				type: 'string',
-				default: '',
-				placeholder: '2030-03-31',
-				displayOptions: { show: { resource: ['analytics'], operation: ['getSummary', 'getAccount'] } },
+				options: [
+					{
+						displayName: 'End Date (YYYY-MM-DD)',
+						name: 'endDate',
+						type: 'string',
+						default: '',
+						placeholder: '2030-03-31',
+					},
+					{
+						displayName: 'Start Date (YYYY-MM-DD)',
+						name: 'startDate',
+						type: 'string',
+						default: '',
+						placeholder: '2030-03-01',
+					},
+				],
 			},
 		],
 	};
@@ -553,9 +738,10 @@ export class PostSyncer implements INodeType {
 					response = await apiRequest(this, 'GET', '/workspaces');
 				} else if (resource === 'account') {
 					if (operation === 'getAll') {
-						const workspaceId = this.getNodeParameter('optionalWorkspaceId', i, '') as string | number;
+						// GET /accounts always answers with every account, so there is no paging here.
+						const filters = this.getNodeParameter('filters', i, {}) as IDataObject;
 						const qs: IDataObject = {};
-						if (workspaceId) qs.workspace_id = Number(workspaceId);
+						if (filters.workspaceId) qs.workspace_id = Number(filters.workspaceId);
 						response = await apiRequest(this, 'GET', '/accounts', undefined, qs);
 					} else if (operation === 'createConnectLink') {
 						const workspaceId = Number(this.getNodeParameter('workspaceId', i));
@@ -568,51 +754,68 @@ export class PostSyncer implements INodeType {
 				} else if (resource === 'post') {
 					if (operation === 'create' || operation === 'update') {
 						const workspaceId = Number(this.getNodeParameter('workspaceId', i));
-						const scheduleType = this.getNodeParameter('scheduleType', i) as 'draft' | 'schedule' | 'publish_now';
-						const text = this.getNodeParameter('text', i, '') as string;
-						const accountIds = parseIntList(this.getNodeParameter('accountIds', i, []));
-						const mediaRaw = this.getNodeParameter('mediaUrls', i, '') as string;
-						const additional = this.getNodeParameter('additionalFields', i, {}) as IDataObject;
+						// Create has its main fields on the form and the rest in Additional Fields;
+						// Update has every change in Update Fields, and what is left out stays as it is.
+						const fields =
+							operation === 'create'
+								? {
+										scheduleType: this.getNodeParameter('scheduleType', i) as string,
+										text: this.getNodeParameter('text', i, '') as string,
+										accountIds: this.getNodeParameter('accountIds', i, []),
+										mediaUrls: this.getNodeParameter('mediaUrls', i, '') as string,
+										...(this.getNodeParameter('additionalFields', i, {}) as IDataObject),
+									}
+								: (this.getNodeParameter('updateFields', i, {}) as IDataObject);
 
-						const body = buildCreatePostBody({
+						const mediaRaw = typeof fields.mediaUrls === 'string' ? fields.mediaUrls : '';
+						const input: PostPayloadInput = {
 							workspaceId,
-							scheduleType,
-							text,
+							scheduleType: (fields.scheduleType as PostPayloadInput['scheduleType']) || undefined,
+							text: typeof fields.text === 'string' ? fields.text : undefined,
 							mediaItems: mediaRaw ? [mediaRaw] : [],
-							accountIds,
-							scheduleDate: (additional.scheduleDate as string) || undefined,
-							scheduleTime: (additional.scheduleTime as string) || undefined,
-							scheduleTimezone: (additional.scheduleTimezone as string) || undefined,
-							firstComment: (additional.firstComment as string) || undefined,
-							firstCommentDelay: additional.firstCommentDelay !== undefined ? Number(additional.firstCommentDelay) : undefined,
-							useAccountDefaults: additional.useAccountDefaults as boolean | undefined,
-							campaignId: additional.campaignId ? Number(additional.campaignId) : undefined,
-							labels: parseIntList(additional.labels),
-						});
-
-						const headers: IDataObject = {};
-						if (operation === 'create' && typeof additional.idempotencyKey === 'string' && additional.idempotencyKey.trim() !== '') {
-							headers['Idempotency-Key'] = additional.idempotencyKey.trim();
-						}
+							accountIds: parseIntList(fields.accountIds),
+							scheduleDate: (fields.scheduleDate as string) || undefined,
+							scheduleTime: (fields.scheduleTime as string) || undefined,
+							scheduleTimezone: (fields.scheduleTimezone as string) || undefined,
+							firstComment: (fields.firstComment as string) || undefined,
+							firstCommentDelay: fields.firstCommentDelay !== undefined ? Number(fields.firstCommentDelay) : undefined,
+							useAccountDefaults: fields.useAccountDefaults as boolean | undefined,
+							campaignId: fields.campaignId ? Number(fields.campaignId) : undefined,
+							labels: parseIntList(fields.labels),
+						};
 
 						if (operation === 'create') {
-							response = await apiRequest(this, 'POST', '/posts', body as IDataObject, undefined, headers);
+							if ((input.text ?? '').trim() === '' && parseMediaEntries([mediaRaw]).length === 0) {
+								throw new NodeOperationError(this.getNode(), 'Post Text and Media URLs or Library IDs are both empty', {
+									itemIndex: i,
+									description: 'A post needs text, media, or both. Fill in Post Text or Media URLs or Library IDs.',
+								});
+							}
+
+							const headers: IDataObject = {};
+							if (typeof fields.idempotencyKey === 'string' && fields.idempotencyKey.trim() !== '') {
+								headers['Idempotency-Key'] = fields.idempotencyKey.trim();
+							}
+							response = await apiRequest(this, 'POST', '/posts', buildCreatePostBody(input) as IDataObject, undefined, headers);
 						} else {
+							// PostSyncer needs the whole content on an update, so the post is read first
+							// and only the fields set here are changed in it.
 							const postId = Number(this.getNodeParameter('postId', i));
-							response = await apiRequest(this, 'PUT', `/posts/${postId}`, body as IDataObject);
+							const current = (await apiRequest(this, 'GET', `/posts/${postId}`)) as CurrentPost;
+							response = await apiRequest(this, 'PUT', `/posts/${postId}`, buildUpdatePostBody(current, input) as IDataObject);
 						}
 					} else if (operation === 'get') {
 						const postId = Number(this.getNodeParameter('postId', i));
 						response = await apiRequest(this, 'GET', `/posts/${postId}`);
 					} else if (operation === 'getAll') {
-						const workspaceId = this.getNodeParameter('optionalWorkspaceId', i, '') as string | number;
 						const filters = this.getNodeParameter('postFilters', i, {}) as IDataObject;
-						const qs: IDataObject = { ...filters };
-						if (workspaceId) qs.workspace_id = Number(workspaceId);
-						Object.keys(qs).forEach((k) => {
-							if (qs[k] === '' || qs[k] === undefined) delete qs[k];
-						});
-						response = await apiRequest(this, 'GET', '/posts', undefined, qs);
+						const qs: IDataObject = {};
+						for (const [key, value] of Object.entries(filters)) {
+							if (value === '' || value === undefined || value === null) continue;
+							if (key === 'workspaceId') qs.workspace_id = Number(value);
+							else qs[key] = value;
+						}
+						response = await getMany(this, i, '/posts', qs);
 					} else if (operation === 'delete') {
 						const postId = Number(this.getNodeParameter('postId', i));
 						response = await apiRequest(this, 'DELETE', `/posts/${postId}`);
@@ -624,16 +827,17 @@ export class PostSyncer implements INodeType {
 					if (operation === 'importUrl') {
 						const workspaceId = Number(this.getNodeParameter('workspaceId', i));
 						const urlsRaw = this.getNodeParameter('urls', i) as string;
-						const folderId = Number(this.getNodeParameter('folderId', i, 0));
+						const additional = this.getNodeParameter('additionalFields', i, {}) as IDataObject;
+						const folderId = Number(additional.folderId ?? 0);
 						const urls = parseMediaEntries([urlsRaw]).map(String);
 						const body: IDataObject = { workspace_id: workspaceId, urls };
 						if (folderId > 0) body.folder_id = folderId;
 						response = await apiRequest(this, 'POST', '/media/upload/url', body);
 					} else if (operation === 'getAll') {
-						const workspaceId = this.getNodeParameter('optionalWorkspaceId', i, '') as string | number;
+						const filters = this.getNodeParameter('filters', i, {}) as IDataObject;
 						const qs: IDataObject = {};
-						if (workspaceId) qs.workspace_id = Number(workspaceId);
-						response = await apiRequest(this, 'GET', '/media', undefined, qs);
+						if (filters.workspaceId) qs.workspace_id = Number(filters.workspaceId);
+						response = await getMany(this, i, '/media', qs);
 					} else if (operation === 'delete') {
 						const mediaId = Number(this.getNodeParameter('mediaId', i));
 						response = await apiRequest(this, 'DELETE', `/media/${mediaId}`);
@@ -641,20 +845,22 @@ export class PostSyncer implements INodeType {
 				} else if (resource === 'comment') {
 					const postId = Number(this.getNodeParameter('postId', i));
 					if (operation === 'getAll') {
-						response = await apiRequest(this, 'GET', '/comments', undefined, { post_id: postId });
+						response = await getMany(this, i, '/comments', { post_id: postId });
 					} else if (operation === 'create') {
 						const content = this.getNodeParameter('commentContent', i) as string;
-						const parentCommentId = Number(this.getNodeParameter('parentCommentId', i, 0));
+						const additional = this.getNodeParameter('additionalFields', i, {}) as IDataObject;
+						const parentCommentId = Number(additional.parentCommentId ?? 0);
 						const body: IDataObject = { post_id: postId, content };
 						if (parentCommentId > 0) body.parent_comment_id = parentCommentId;
 						response = await apiRequest(this, 'POST', '/comments', body);
 					}
 				} else if (resource === 'analytics') {
-					const startDate = this.getNodeParameter('startDate', i, '') as string;
-					const endDate = this.getNodeParameter('endDate', i, '') as string;
 					const qs: IDataObject = {};
-					if (startDate) qs.start_date = startDate;
-					if (endDate) qs.end_date = endDate;
+					if (operation === 'getSummary' || operation === 'getAccount') {
+						const options = this.getNodeParameter('options', i, {}) as IDataObject;
+						if (options.startDate) qs.start_date = options.startDate;
+						if (options.endDate) qs.end_date = options.endDate;
+					}
 
 					if (operation === 'getSummary') {
 						response = await apiRequest(this, 'GET', '/analytics', undefined, qs);
@@ -685,6 +891,10 @@ export class PostSyncer implements INodeType {
 						pairedItem: { item: i },
 					});
 					continue;
+				}
+				// The node's own errors (like an empty post) keep their message; the rest came from the API.
+				if (error instanceof NodeOperationError) {
+					throw new NodeOperationError(this.getNode(), error, { itemIndex: i });
 				}
 				throw new NodeApiError(this.getNode(), error as JsonObject, { itemIndex: i });
 			}

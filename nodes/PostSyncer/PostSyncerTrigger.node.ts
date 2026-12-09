@@ -21,17 +21,32 @@ const WEBHOOK_EVENT_OPTIONS: INodePropertyOptions[] = [
 	{ name: 'Post Scheduled', value: 'post.scheduled' },
 	{ name: 'Post Deleted', value: 'post.deleted' },
 	{ name: 'Post Needs Media', value: 'post.needs_media' },
+	{ name: 'Posts Bulk Removed', value: 'posts.bulk_removed' },
 	{ name: 'Comment Received', value: 'comment.received' },
 	{ name: 'Comment Mentioned', value: 'comment.mentioned' },
+	{ name: 'Comment Moderated', value: 'comment.moderated' },
+	{ name: 'Mention Received', value: 'mention.received' },
+	{ name: 'Inbox Assigned', value: 'inbox.assigned' },
+	{ name: 'Inbox Updated', value: 'inbox.updated' },
+	{ name: 'Share Comment Received', value: 'share.comment_received' },
 	{ name: 'Review Received (Google Business)', value: 'review.received' },
 	{ name: 'Approval Requested', value: 'approval.requested' },
 	{ name: 'Approval Approved', value: 'approval.approved' },
 	{ name: 'Approval Rejected', value: 'approval.rejected' },
+	{ name: 'Approval Overridden', value: 'approval.overridden' },
+	{ name: 'Approval Missed Time', value: 'approval.missed_time' },
+	{ name: 'Approval Reminder', value: 'approval.reminder' },
+	{ name: 'Approval Answer Taken Back', value: 'approval.answer_taken_back' },
 	{ name: 'Account Connected', value: 'account.connected' },
 	{ name: 'Account Disconnected', value: 'account.disconnected' },
 	{ name: 'Account Needs Reconnect', value: 'account.needs_reconnect' },
+	{ name: 'Account Expires Soon', value: 'account.expires_soon' },
+	{ name: 'Account Paused', value: 'account.paused' },
+	{ name: 'Account Posts To Put Back', value: 'account.posts_to_put_back' },
 	{ name: 'Media Generated', value: 'media.generated' },
 	{ name: 'Media Generation Failed', value: 'media.generation_failed' },
+	{ name: 'Brand Learned', value: 'brand.learned' },
+	{ name: 'Team Member Joined', value: 'team.member_joined' },
 ];
 
 export class PostSyncerTrigger implements INodeType {
@@ -130,11 +145,30 @@ export class PostSyncerTrigger implements INodeType {
 				})) as Array<{ id: number; url: string; active: boolean }>;
 
 				if (!Array.isArray(hooks)) return false;
-				const existing = hooks.find((hook) => hook.url === webhookUrl && hook.active);
-				if (existing) {
-					webhookData.webhookId = existing.id;
+				const atThisAddress = hooks.filter((hook) => hook.url === webhookUrl && hook.active);
+
+				// Only the hook this trigger made is kept: its secret came in PostSyncer's answer
+				// when it was made, and PostSyncer never gives it again. Any other hook for this
+				// address is replaced, so create() saves the new one's secret.
+				const ours = atThisAddress.find((hook) => hook.id === Number(webhookData.webhookId));
+				if (ours && typeof webhookData.webhookSecret === 'string' && webhookData.webhookSecret !== '') {
 					return true;
 				}
+
+				for (const hook of atThisAddress) {
+					try {
+						await this.helpers.httpRequestWithAuthentication.call(this, 'postSyncerApi', {
+							method: 'DELETE',
+							url: `${baseUrl}/webhooks/${hook.id}`,
+							json: true,
+						});
+					} catch (error) {
+						throw new NodeApiError(this.getNode(), error as JsonObject);
+					}
+				}
+
+				delete webhookData.webhookId;
+				delete webhookData.webhookSecret;
 				return false;
 			},
 
@@ -196,7 +230,8 @@ export class PostSyncerTrigger implements INodeType {
 		const verify = this.getNodeParameter('verifySignature', true) as boolean;
 		const webhookData = this.getWorkflowStaticData('node');
 
-		if (verify && typeof webhookData.webhookSecret === 'string' && webhookData.webhookSecret !== '') {
+		if (verify) {
+			const secret = typeof webhookData.webhookSecret === 'string' ? webhookData.webhookSecret : '';
 			const rawBody =
 				typeof (req as { rawBody?: Buffer | string }).rawBody === 'string'
 					? ((req as { rawBody?: string }).rawBody as string)
@@ -204,9 +239,10 @@ export class PostSyncerTrigger implements INodeType {
 						? ((req as { rawBody?: Buffer }).rawBody as Buffer).toString('utf8')
 						: JSON.stringify(body);
 
+			// With no secret saved there is nothing to check a signature against, so nothing is taken.
 			const ok = verifyPostSyncerWebhookSignature({
 				rawBody,
-				secret: webhookData.webhookSecret,
+				secret,
 				webhookId: String(headers['webhook-id'] ?? ''),
 				webhookTimestamp: String(headers['webhook-timestamp'] ?? ''),
 				webhookSignature: String(headers['webhook-signature'] ?? ''),
@@ -214,7 +250,13 @@ export class PostSyncerTrigger implements INodeType {
 
 			if (!ok) {
 				const res = this.getResponseObject();
-				res.status(401).send('Invalid PostSyncer webhook signature');
+				res
+					.status(401)
+					.send(
+						secret === ''
+							? 'No PostSyncer signing secret is saved for this trigger. Unpublish the workflow and publish it again (on n8n 1.x, deactivate and activate it).'
+							: 'Invalid PostSyncer webhook signature',
+					);
 				return { noWebhookResponse: true };
 			}
 		}
