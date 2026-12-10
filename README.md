@@ -1,6 +1,6 @@
 # n8n-nodes-postsyncer
 
-The official n8n community node for [PostSyncer](https://postsyncer.com). Schedule and publish posts, import media, reply to comments, read analytics, and start workflows from signed PostSyncer webhooks, on 15 social networks.
+The official n8n community node for [PostSyncer](https://postsyncer.com). Schedule and publish posts, import media, reply to comments, read analytics, and start workflows from signed PostSyncer webhooks, on 14 social networks.
 
 The package has no runtime dependencies, and the PostSyncer node works as an AI Agent tool (`usableAsTool: true`). The trigger checks the signature of every webhook it gets (Standard Webhooks, HMAC-SHA256).
 
@@ -153,6 +153,7 @@ npm test
 
 ## Links
 
+- [PostSyncer for n8n](https://postsyncer.com/n8n): what the node does, its trigger events and example workflows
 - [PostSyncer API reference](https://postsyncer.com/docs/api-reference/introduction)
 - [Webhook events](https://postsyncer.com/docs/webhooks/events)
 - [Verify webhook signatures](https://postsyncer.com/docs/guides/verify-webhooks)

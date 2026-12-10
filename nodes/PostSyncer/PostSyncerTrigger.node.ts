@@ -29,7 +29,7 @@ const WEBHOOK_EVENT_OPTIONS: INodePropertyOptions[] = [
 	{ name: 'Inbox Assigned', value: 'inbox.assigned' },
 	{ name: 'Inbox Updated', value: 'inbox.updated' },
 	{ name: 'Share Comment Received', value: 'share.comment_received' },
-	{ name: 'Review Received (Google Business)', value: 'review.received' },
+	{ name: 'Review Received (Google Business Profile)', value: 'review.received' },
 	{ name: 'Approval Requested', value: 'approval.requested' },
 	{ name: 'Approval Approved', value: 'approval.approved' },
 	{ name: 'Approval Rejected', value: 'approval.rejected' },
