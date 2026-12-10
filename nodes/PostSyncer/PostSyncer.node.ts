@@ -624,6 +624,44 @@ export class PostSyncer implements INodeType {
 				required: true,
 				displayOptions: { show: { resource: ['account'], operation: ['createConnectLink'] } },
 			},
+			{
+				displayName: 'Additional Fields',
+				name: 'connectLinkOptions',
+				type: 'collection',
+				placeholder: 'Add Field',
+				default: {},
+				displayOptions: { show: { resource: ['account'], operation: ['createConnectLink'] } },
+				options: [
+					{
+						displayName: 'Callback State',
+						name: 'callbackState',
+						type: 'string',
+						default: '',
+						description: 'Opaque correlation token echoed back in the redirect query (?state=...) and account.connected webhook payload',
+					},
+					{
+						displayName: 'Headless OAuth Redirect',
+						name: 'headless',
+						type: 'boolean',
+						default: false,
+						description: 'Whether to skip the hosted landing page and jump straight to the social network OAuth screen (OAuth networks only)',
+					},
+					{
+						displayName: 'Mastodon Server',
+						name: 'mastodonInstance',
+						type: 'string',
+						default: '',
+						description: 'Required when Provider is Mastodon, e.g. mastodon.social',
+					},
+					{
+						displayName: 'Redirect URL',
+						name: 'redirectUrl',
+						type: 'string',
+						default: '',
+						description: 'Optional HTTPS URL where the user returns after connecting or cancelling',
+					},
+				],
+			},
 
 			// ── Comment fields ─────────────────────────────────────────────
 			{
@@ -746,10 +784,22 @@ export class PostSyncer implements INodeType {
 					} else if (operation === 'createConnectLink') {
 						const workspaceId = Number(this.getNodeParameter('workspaceId', i));
 						const provider = this.getNodeParameter('provider', i) as string;
-						response = await apiRequest(this, 'POST', '/accounts/connect-links', {
+						const opts = this.getNodeParameter('connectLinkOptions', i, {}) as IDataObject;
+						const body: IDataObject = {
 							workspace_id: workspaceId,
 							provider,
-						});
+						};
+						if (opts.headless === true) body.headless = true;
+						if (typeof opts.redirectUrl === 'string' && opts.redirectUrl.trim() !== '') {
+							body.redirect_url = opts.redirectUrl.trim();
+						}
+						if (typeof opts.callbackState === 'string' && opts.callbackState.trim() !== '') {
+							body.callback_state = opts.callbackState.trim();
+						}
+						if (typeof opts.mastodonInstance === 'string' && opts.mastodonInstance.trim() !== '') {
+							body.mastodon_instance = opts.mastodonInstance.trim();
+						}
+						response = await apiRequest(this, 'POST', '/accounts/connect-links', body);
 					}
 				} else if (resource === 'post') {
 					if (operation === 'create' || operation === 'update') {

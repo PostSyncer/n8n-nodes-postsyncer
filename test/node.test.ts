@@ -447,3 +447,46 @@ describe('Post → Update changes only the fields set in Update Fields', () => {
 		]);
 	});
 });
+
+describe('Account → Create Connect Link options', () => {
+	it('sends only workspace_id and provider by default', async () => {
+		const { calls, execute } = await run(
+			{ resource: 'account', operation: 'createConnectLink', workspaceId: 12, provider: 'instagram' },
+			() => ({ id: 55, url: 'https://app.postsyncer.com/connect/invite?token=abc' }),
+		);
+
+		await execute();
+		expect(calls).toHaveLength(1);
+		expect(calls[0].method).toBe('POST');
+		expect(calls[0].url).toBe('/accounts/connect-links');
+		expect(calls[0].body).toEqual({ workspace_id: 12, provider: 'instagram' });
+	});
+
+	it('forwards headless, redirect_url, callback_state and mastodon_instance when provided', async () => {
+		const { calls, execute } = await run(
+			{
+				resource: 'account',
+				operation: 'createConnectLink',
+				workspaceId: 12,
+				provider: 'mastodon',
+				connectLinkOptions: {
+					headless: true,
+					redirectUrl: 'https://app.example.com/callback',
+					callbackState: 'tenant_42_nonce',
+					mastodonInstance: 'mastodon.social',
+				},
+			},
+			() => ({ id: 56 }),
+		);
+
+		await execute();
+		expect(calls[0].body).toEqual({
+			workspace_id: 12,
+			provider: 'mastodon',
+			headless: true,
+			redirect_url: 'https://app.example.com/callback',
+			callback_state: 'tenant_42_nonce',
+			mastodon_instance: 'mastodon.social',
+		});
+	});
+});
