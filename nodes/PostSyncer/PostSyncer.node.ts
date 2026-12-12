@@ -36,6 +36,22 @@ async function apiRequest(
 }
 
 /**
+ * The item a failed request gives with Continue (or an error output) on. For an answer from PostSyncer, n8n's
+ * NodeApiError has its general text for the status as the message ("Your request is invalid…") and PostSyncer's
+ * own message as the description, so the description is the reason a workflow can show. Read by its fields, not
+ * `instanceof`, so it holds whichever copy of n8n-workflow made the error.
+ *
+ * The item has only `error`: n8n sends an item to the error output only when its keys are among error, message and
+ * details (WorkflowExecute.handleNodeErrorOutput), so any other key would send a refused post down Success.
+ */
+function failedItem(error: unknown): IDataObject {
+	const message = error instanceof Error ? error.message : String(error);
+	const { httpCode, description } = (error ?? {}) as { httpCode?: unknown; description?: unknown };
+	const fromApi = typeof httpCode === 'string' && httpCode !== '' && typeof description === 'string' && description.trim() !== '';
+	return { error: fromApi ? (description as string).trim() : message };
+}
+
+/**
  * A Get Many list: every page with Return All on, else pages until Limit rows are in.
  * The node asks for the pages itself, so the user never sets a page or a page size.
  */
@@ -613,7 +629,6 @@ export class PostSyncer implements INodeType {
 					{ name: 'Mastodon', value: 'mastodon' },
 					{ name: 'Pinterest', value: 'pinterest' },
 					{ name: 'Slack', value: 'slack' },
-					{ name: 'Snapchat', value: 'snapchat' },
 					{ name: 'Telegram', value: 'telegram' },
 					{ name: 'Threads', value: 'threads' },
 					{ name: 'TikTok', value: 'tiktok' },
@@ -644,6 +659,7 @@ export class PostSyncer implements INodeType {
 						name: 'headless',
 						type: 'boolean',
 						default: false,
+						displayOptions: { hide: { '/provider': ['bluesky', 'telegram'] } },
 						description: 'Whether to skip the hosted landing page and jump straight to the social network OAuth screen (OAuth networks only)',
 					},
 					{
@@ -789,7 +805,9 @@ export class PostSyncer implements INodeType {
 							workspace_id: workspaceId,
 							provider,
 						};
-						if (opts.headless === true) body.headless = true;
+						if (opts.headless === true && provider !== 'bluesky' && provider !== 'telegram') {
+							body.headless = true;
+						}
 						if (typeof opts.redirectUrl === 'string' && opts.redirectUrl.trim() !== '') {
 							body.redirect_url = opts.redirectUrl.trim();
 						}
@@ -936,10 +954,7 @@ export class PostSyncer implements INodeType {
 				}
 			} catch (error) {
 				if (this.continueOnFail()) {
-					returnData.push({
-						json: { error: error instanceof Error ? error.message : String(error) },
-						pairedItem: { item: i },
-					});
+					returnData.push({ json: failedItem(error), pairedItem: { item: i } });
 					continue;
 				}
 				// The node's own errors (like an empty post) keep their message; the rest came from the API.

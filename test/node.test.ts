@@ -1,5 +1,5 @@
 import type { IDataObject, IExecuteFunctions, INodeParameters, INodeProperties, INodeExecutionData } from 'n8n-workflow';
-import { NodeHelpers, NodeOperationError } from 'n8n-workflow';
+import { NodeApiError, NodeHelpers, NodeOperationError } from 'n8n-workflow';
 import { describe, expect, it } from 'vitest';
 import { PostSyncer } from '../nodes/PostSyncer/PostSyncer.node';
 
@@ -27,7 +27,11 @@ function isShown(property: INodeProperties, params: IDataObject): boolean {
  * Runs the node on one item, as n8n does: a parameter is only there when the form shows it,
  * and each request gets PostSyncer's answer from `respond`.
  */
-async function run(params: IDataObject, respond: (call: Call) => unknown = () => ({})) {
+async function run(
+	params: IDataObject,
+	respond: (call: Call) => unknown = () => ({}),
+	{ continueOnFail = false }: { continueOnFail?: boolean } = {},
+) {
 	const calls: Call[] = [];
 	const values = formValues(params);
 	const context = {
@@ -39,7 +43,7 @@ async function run(params: IDataObject, respond: (call: Call) => unknown = () =>
 		},
 		getCredentials: async () => ({ baseUrl: BASE_URL }),
 		getNode: () => ({ name: 'PostSyncer', type: 'n8n-nodes-postsyncer.postSyncer', typeVersion: 1, parameters: {} }),
-		continueOnFail: () => false,
+		continueOnFail: () => continueOnFail,
 		helpers: {
 			httpRequestWithAuthentication: async (_credential: string, request: Call) => {
 				const call = {
@@ -488,5 +492,52 @@ describe('Account → Create Connect Link options', () => {
 			callback_state: 'tenant_42_nonce',
 			mastodon_instance: 'mastodon.social',
 		});
+	});
+});
+
+describe('An error PostSyncer answers', () => {
+	const node = { name: 'PostSyncer', type: 'n8n-nodes-postsyncer.postSyncer', typeVersion: 1, position: [0, 0], parameters: {} };
+	const createPost = { resource: 'post', operation: 'create', workspaceId: 12, scheduleType: 'schedule', text: 'Hello' };
+	const reason = 'Instagram requires media. Please upload some media to continue.';
+	// What n8n's httpRequestWithAuthentication throws for a 422: a NodeApiError whose message is n8n's general text
+	// for the status and whose description is PostSyncer's own message.
+	const refuse = () => {
+		throw new NodeApiError(node as never, Object.assign(new Error('Request failed with status code 422'), {
+			isAxiosError: true,
+			response: { status: 422, data: { message: reason, errors: { media: [reason] } } },
+		}) as never);
+	};
+
+	it('with Continue (or an error output), the item carries PostSyncer\'s reason, not n8n\'s general text', async () => {
+		const { execute } = await run(createPost, refuse, { continueOnFail: true });
+
+		expect(items(await execute())).toEqual([{ error: reason }]);
+	});
+
+	it('the item has only keys n8n reads as an error item, so an error output still gets it', async () => {
+		const { execute } = await run(createPost, refuse, { continueOnFail: true });
+
+		// n8n's WorkflowExecute.handleNodeErrorOutput: an item is an error item when json.error is set and every key
+		// is one of these. Any other key sends the refused post down Success.
+		for (const item of items(await execute())) {
+			expect(Object.keys(item).every((key) => ['error', 'message', 'details'].includes(key))).toBe(true);
+		}
+	});
+
+	it('with Continue, an error with no API answer keeps its own message', async () => {
+		const { execute } = await run(createPost, () => {
+			throw new Error('connect ECONNREFUSED 127.0.0.1:443');
+		}, { continueOnFail: true });
+
+		expect(items(await execute())).toEqual([{ error: 'connect ECONNREFUSED 127.0.0.1:443' }]);
+	});
+
+	it('without Continue, the run still stops, with PostSyncer\'s reason in the error', async () => {
+		const { execute } = await run(createPost, refuse);
+
+		const error = await execute().catch((e: unknown) => e);
+
+		expect(error).toBeInstanceOf(NodeApiError);
+		expect((error as NodeApiError).description).toBe(reason);
 	});
 });

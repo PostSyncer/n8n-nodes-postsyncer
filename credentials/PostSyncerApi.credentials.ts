@@ -49,7 +49,7 @@ export class PostSyncerApi implements ICredentialType {
 				Accept: 'application/json',
 				// The released version, kept equal to package.json by test/credentials.test.ts: PostSyncer tells
 				// this node's calls apart from n8n's plain HTTP Request node by it.
-				'User-Agent': 'n8n-nodes-postsyncer/1.1.2',
+				'User-Agent': 'n8n-nodes-postsyncer/1.1.4',
 			},
 		},
 	};
