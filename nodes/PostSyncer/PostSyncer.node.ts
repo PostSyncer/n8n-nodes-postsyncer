@@ -270,16 +270,49 @@ export class PostSyncer implements INodeType {
 					show: { resource: ['post'], operation: ['create'] },
 				},
 			},
+			// A post needs text, media or both, so neither field can be required on its own.
+			// Post Content says which the post has, and each field it shows is required.
+			// Text and Media is the default: workflows saved before 1.1.5 have no Post Content,
+			// and n8n drops a field the form hides, so any other default would lose their media.
+			{
+				displayName: 'Post Content',
+				name: 'postContent',
+				type: 'options',
+				options: [
+					{
+						name: 'Text and Media',
+						value: 'textAndMedia',
+						description: 'Post Text with photos or videos',
+					},
+					{
+						name: 'Text Only',
+						value: 'text',
+						description: 'Post Text with no media',
+					},
+					{
+						name: 'Media Only',
+						value: 'media',
+						description: 'Photos or videos with no text',
+					},
+				],
+				default: 'textAndMedia',
+				required: true,
+				displayOptions: {
+					show: { resource: ['post'], operation: ['create'] },
+				},
+				description: 'Whether the post has text, media, or both',
+			},
 			{
 				displayName: 'Post Text',
 				name: 'text',
 				type: 'string',
 				typeOptions: { rows: 4 },
 				default: '',
+				required: true,
 				displayOptions: {
-					show: { resource: ['post'], operation: ['create'] },
+					show: { resource: ['post'], operation: ['create'], postContent: ['textAndMedia', 'text'] },
 				},
-				description: 'Main text of the post. Required unless Media URLs or Library IDs has media.',
+				description: 'Main text of the post',
 			},
 			{
 				displayName: 'Account Names or IDs',
@@ -290,6 +323,7 @@ export class PostSyncer implements INodeType {
 					loadOptionsDependsOn: ['workspaceId'],
 				},
 				default: [],
+				required: true,
 				displayOptions: {
 					show: { resource: ['post'], operation: ['create'] },
 				},
@@ -300,8 +334,9 @@ export class PostSyncer implements INodeType {
 				name: 'mediaUrls',
 				type: 'string',
 				default: '',
+				required: true,
 				displayOptions: {
-					show: { resource: ['post'], operation: ['create'] },
+					show: { resource: ['post'], operation: ['create'], postContent: ['textAndMedia', 'media'] },
 				},
 				description: 'Comma- or newline-separated media library IDs or public https:// URLs (Dropbox and Google Drive share links supported)',
 			},

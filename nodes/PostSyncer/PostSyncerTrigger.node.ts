@@ -100,11 +100,20 @@ export class PostSyncerTrigger implements INodeType {
 				description: 'PostSyncer events that trigger this workflow',
 			},
 			{
-				displayName: 'Verify Webhook Signature',
-				name: 'verifySignature',
-				type: 'boolean',
-				default: true,
-				description: 'Whether to verify Standard Webhooks HMAC-SHA256 signatures using the signing secret returned when the webhook was registered',
+				displayName: 'Options',
+				name: 'options',
+				type: 'collection',
+				placeholder: 'Add Option',
+				default: {},
+				options: [
+					{
+						displayName: 'Verify Webhook Signature',
+						name: 'verifySignature',
+						type: 'boolean',
+						default: true,
+						description: 'Whether to verify Standard Webhooks HMAC-SHA256 signatures using the signing secret returned when the webhook was registered',
+					},
+				],
 			},
 		],
 	};
@@ -227,7 +236,9 @@ export class PostSyncerTrigger implements INodeType {
 		const req = this.getRequestObject();
 		const headers = this.getHeaderData() as Record<string, string | undefined>;
 		const body = this.getBodyData() as IDataObject;
-		const verify = this.getNodeParameter('verifySignature', true) as boolean;
+		// Verify Webhook Signature is under Options and on until someone adds it and turns it off.
+		const options = this.getNodeParameter('options', {}) as IDataObject;
+		const verify = options.verifySignature !== false;
 		const webhookData = this.getWorkflowStaticData('node');
 
 		if (verify) {

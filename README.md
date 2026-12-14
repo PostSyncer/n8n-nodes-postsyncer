@@ -64,6 +64,8 @@ A key acts as the person who made it. In each workspace it can do only what that
 
 **Get Many** gives one item per post, file, account or comment. For posts, media and comments, turn on **Return All** to get every page, or set **Limit**. The node asks PostSyncer for the pages itself. Account → Get Many and Workspace → Get Many always give the whole list.
 
+**Post → Create** asks what the post has in **Post Content**: **Text and Media** (the default), **Text Only** or **Media Only**. n8n then needs every field that choice shows, and **Account Names or IDs**. When the text or the media comes from an expression, one of them may come out empty in a run, but not both: the node then stops that item and names both fields.
+
 **Post → Update** changes only what you add under **Update Fields**. The node reads the post, puts your changes in, and sends it back with the version it read. PostSyncer refuses the update (`409`) instead of overwriting when someone changed the post in between. Without **Schedule Type**, the post keeps its schedule: a scheduled post keeps its time (or moves to a new **Schedule Date** and **Schedule Time**), and a draft stays a draft.
 
 ## Example: schedule a post to two accounts
@@ -72,11 +74,12 @@ A key acts as the person who made it. In each workspace it can do only what that
 2. Set **Resource** to **Post** and **Operation** to **Create**.
 3. Pick the **Workspace**.
 4. Set **Schedule Type** to **Schedule (Time or Next Queue Slot)**.
-5. Fill in **Post Text**, for example `Our spring menu starts today.`
-6. In **Account Names or IDs**, pick the accounts to post to, for example your Instagram and LinkedIn accounts.
-7. In **Media URLs or Library IDs**, add a photo: a public link such as `https://cdn.postsyncer.com/examples/latte-art.jpg`, or a media library ID such as `9051`. Post Text or media is required, and both are fine.
-8. Under **Additional Fields**, add **Schedule Date** `2030-03-15`, **Schedule Time** `09:00` and **Schedule Timezone** `Europe/London`. Leave the date and time out to use the next free slot in the workspace's queue.
-9. Run the node. Its output is the new post, with `status` `SCHEDULED` and its `scheduled_at`.
+5. Leave **Post Content** on **Text and Media**.
+6. Fill in **Post Text**, for example `Our spring menu starts today.`
+7. In **Account Names or IDs**, pick the accounts to post to, for example your Instagram and LinkedIn accounts.
+8. In **Media URLs or Library IDs**, add a photo: a public link such as `https://cdn.postsyncer.com/examples/latte-art.jpg`, or a media library ID such as `9051`.
+9. Under **Additional Fields**, add **Schedule Date** `2030-03-15`, **Schedule Time** `09:00` and **Schedule Timezone** `Europe/London`. Leave the date and time out to use the next free slot in the workspace's queue.
+10. Run the node. Its output is the new post, with `status` `SCHEDULED` and its `scheduled_at`.
 
 The node sends PostSyncer this request:
 
@@ -137,7 +140,7 @@ There is nothing to copy or paste. The trigger gets the secret and keeps it itse
 3. A request that fails either check gets `401` and doesn't start the workflow. So does any request when the trigger has no secret saved, for example in a workflow copied from another n8n. To fix that, unpublish the workflow and publish it again: the trigger replaces the webhook and saves the new secret.
 4. When you unpublish the workflow, the trigger deletes the webhook in PostSyncer.
 
-**Verify Webhook Signature** is on by default. With it off, any request to the workflow's address starts it, so leave it on.
+**Verify Webhook Signature** is under **Options** and is on until you add it there and turn it off. With it off, any request to the workflow's address starts it, so leave it on.
 
 ## Compatibility
 

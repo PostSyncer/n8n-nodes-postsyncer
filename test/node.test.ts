@@ -361,6 +361,121 @@ describe('Post → Create needs text or media', () => {
 	});
 });
 
+describe('Post → Create: Post Content and required fields (n8n review of 1.1.4)', () => {
+	const create = { resource: 'post', operation: 'create' };
+	const shownAt = (params: IDataObject) => Object.keys(formValues(params));
+	/** n8n's own check before a run: the fields it marks as missing on this form. */
+	const missing = (params: IDataObject) => {
+		const node = {
+			id: '5b0c8f7e-2d41-4a9b-8e36-1f7a9c2d4e60',
+			name: 'PostSyncer',
+			type: 'n8n-nodes-postsyncer.postSyncer',
+			typeVersion: 1,
+			position: [0, 0] as [number, number],
+			parameters: formValues({ ...create, ...params }) as INodeParameters,
+		};
+		return Object.keys(NodeHelpers.getNodeParametersIssues(properties, node, description)?.parameters ?? {});
+	};
+
+	it('Post Content is required and defaults to Text and Media, which shows Post Text and Media URLs or Library IDs', () => {
+		expect(properties.find((p) => p.name === 'postContent')).toMatchObject({ type: 'options', required: true, default: 'textAndMedia' });
+		expect(shownAt(create)).toEqual(expect.arrayContaining(['postContent', 'text', 'accountIds', 'mediaUrls']));
+		expect(formValues(create).postContent).toBe('textAndMedia');
+	});
+
+	it('Text Only shows Post Text and not media; Media Only shows media and not Post Text', () => {
+		const textOnly = shownAt({ ...create, postContent: 'text' });
+		expect(textOnly).toContain('text');
+		expect(textOnly).not.toContain('mediaUrls');
+
+		const mediaOnly = shownAt({ ...create, postContent: 'media' });
+		expect(mediaOnly).toContain('mediaUrls');
+		expect(mediaOnly).not.toContain('text');
+	});
+
+	it('n8n marks each shown content field and the accounts as missing when empty', () => {
+		const filled = { workspaceId: 12, accountIds: [301], text: 'Our spring menu starts today.', mediaUrls: '9051' };
+
+		expect(missing({ ...filled, postContent: 'textAndMedia' })).toEqual([]);
+		expect(missing({ ...filled, postContent: 'textAndMedia', mediaUrls: '' })).toEqual(['mediaUrls']);
+		expect(missing({ ...filled, postContent: 'text', mediaUrls: '' })).toEqual([]);
+		expect(missing({ ...filled, postContent: 'text', text: '' })).toEqual(['text']);
+		expect(missing({ ...filled, postContent: 'media', text: '' })).toEqual([]);
+		expect(missing({ ...filled, postContent: 'media', mediaUrls: '' })).toEqual(['mediaUrls']);
+		expect(missing({ ...filled, accountIds: [] })).toEqual(['accountIds']);
+	});
+
+	it('Media Only sends no text, even when Post Text was filled in before', async () => {
+		const { calls, execute } = await run({
+			...create,
+			workspaceId: 12,
+			scheduleType: 'draft',
+			postContent: 'media',
+			text: 'Typed before switching to Media Only',
+			accountIds: [301],
+			mediaUrls: '9051',
+		});
+
+		await execute();
+
+		expect((calls[0].body?.content as IDataObject[])[0]).toEqual({ media: [9051] });
+	});
+
+	it('Text Only sends no media, even when Media URLs or Library IDs was filled in before', async () => {
+		const { calls, execute } = await run({
+			...create,
+			workspaceId: 12,
+			scheduleType: 'draft',
+			postContent: 'text',
+			text: 'Our spring menu starts today.',
+			accountIds: [301],
+			mediaUrls: '9051',
+		});
+
+		await execute();
+
+		expect((calls[0].body?.content as IDataObject[])[0]).toEqual({ text: 'Our spring menu starts today.' });
+	});
+
+	it('Text and Media still runs when an expression gives empty media, and sends the text', async () => {
+		// n8n checks required fields on what the form holds (the expression), not on what it gives.
+		const { calls, execute } = await run({
+			...create,
+			workspaceId: 12,
+			scheduleType: 'draft',
+			text: 'A new article without a picture',
+			accountIds: [301],
+			mediaUrls: '',
+		});
+
+		await execute();
+
+		expect((calls[0].body?.content as IDataObject[])[0]).toEqual({ text: 'A new article without a picture' });
+	});
+
+	// The Post → Create nodes of our n8n templates as published (ai-video-veo, approved as 24730, and
+	// blog-rss-to-social, 24902), saved before Post Content existed. They must keep their text and media.
+	it.each([
+		['ai-video-veo', "={{ $('Write video prompt and caption').first().json.output.caption }}", '={{ $json.video.url }}'],
+		['blog-rss-to-social', '={{ $json.caption }}', '={{ $json.image }}'],
+	])('a workflow saved before 1.1.5 (%s) keeps its Post Text and media', (_template, text, mediaUrls) => {
+		const saved = { ...create, workspaceId: '', scheduleType: 'schedule', text, accountIds: [], mediaUrls };
+
+		expect(formValues(saved)).toMatchObject({ postContent: 'textAndMedia', text, mediaUrls });
+	});
+
+	it('every top-level field is required, a collection, or a control n8n keeps at the top (non-required-fields-in-collection)', () => {
+		const exempt = (p: INodeProperties) =>
+			['resource', 'operation'].includes(p.name) ||
+			['collection', 'fixedCollection', 'notice'].includes(p.type) ||
+			(p.name === 'returnAll' && p.type === 'boolean') ||
+			(p.name === 'limit' && p.type === 'number');
+		const loose = properties.filter((p) => p.required !== true && !exempt(p));
+
+		expect(loose.map((p) => p.name)).toEqual([]);
+	});
+});
+
 describe('Post → Update changes only the fields set in Update Fields', () => {
 	/** GET /posts/4182 as PostSyncer answers it. */
 	const current = {

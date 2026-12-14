@@ -51,7 +51,7 @@ async function activate(context: IHookFunctions): Promise<void> {
 }
 
 /** A request reaching the trigger's address, and what the trigger answered. */
-async function receive(staticData: IDataObject, headers: Record<string, string>) {
+async function receive(staticData: IDataObject, headers: Record<string, string>, parameters: IDataObject = {}) {
 	const response: { code?: number; body?: string } = {};
 	const res = {
 		status(code: number) {
@@ -67,7 +67,8 @@ async function receive(staticData: IDataObject, headers: Record<string, string>)
 		getRequestObject: () => ({ rawBody: Buffer.from(rawBody) }),
 		getHeaderData: () => headers,
 		getBodyData: () => JSON.parse(rawBody),
-		getNodeParameter: () => true,
+		// The trigger's own form, as n8n keeps it: Options is {} until an option is added.
+		getNodeParameter: (name: string, fallback?: unknown) => ({ options: {}, ...parameters })[name] ?? fallback,
 		getWorkflowStaticData: () => staticData,
 		getResponseObject: () => res,
 		helpers: { returnJsonArray: (data: IDataObject) => [{ json: data }] },
@@ -138,6 +139,37 @@ describe('n8n PostSyncer Trigger: only PostSyncer starts it', () => {
 
 		expect(staticData).toEqual({ webhookId: 77, webhookSecret: SECRET });
 		expect(requests.map((r) => r.method)).toEqual(['GET']);
+	});
+});
+
+describe('n8n PostSyncer Trigger: Verify Webhook Signature', () => {
+	const properties = new PostSyncerTrigger().description.properties;
+
+	it('is under Options, not at the top level, and is on by default', () => {
+		expect(properties.map((p) => p.name)).not.toContain('verifySignature');
+
+		const options = properties.find((p) => p.name === 'options');
+		expect(options).toMatchObject({ type: 'collection', default: {} });
+		expect(options?.options).toEqual([expect.objectContaining({ name: 'verifySignature', type: 'boolean', default: true })]);
+	});
+
+	it('every top-level field is required, a collection, or the Events selector (n8n non-required-fields-in-collection)', () => {
+		const loose = properties.filter((p) => p.required !== true && p.type !== 'collection' && p.name !== 'events');
+		expect(loose.map((p) => p.name)).toEqual([]);
+	});
+
+	it('checks signatures when Verify Webhook Signature is added and left on', async () => {
+		const saved = { webhookId: 78, webhookSecret: NEW_SECRET };
+
+		expect((await receive(saved, {}, { options: { verifySignature: true } })).response.code).toBe(401);
+		expect((await receive(saved, signedHeaders(NEW_SECRET), { options: { verifySignature: true } })).result.workflowData).toHaveLength(1);
+	});
+
+	it('takes an unsigned request only when Verify Webhook Signature is added and turned off', async () => {
+		const { result, response } = await receive({ webhookId: 77 }, {}, { options: { verifySignature: false } });
+
+		expect(response.code).toBeUndefined();
+		expect(result.workflowData).toHaveLength(1);
 	});
 });
 
