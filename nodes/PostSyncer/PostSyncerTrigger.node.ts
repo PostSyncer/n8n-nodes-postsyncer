@@ -47,6 +47,9 @@ const WEBHOOK_EVENT_OPTIONS: INodePropertyOptions[] = [
 	{ name: 'Media Generation Failed', value: 'media.generation_failed' },
 	{ name: 'Brand Learned', value: 'brand.learned' },
 	{ name: 'Team Member Joined', value: 'team.member_joined' },
+	{ name: 'Automation Paused', value: 'automation.paused' },
+	{ name: 'Automation Stopped', value: 'automation.stopped' },
+	{ name: 'Automation Email Collected', value: 'automation.email_collected' },
 ];
 
 export class PostSyncerTrigger implements INodeType {
