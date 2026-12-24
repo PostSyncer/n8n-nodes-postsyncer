@@ -11,6 +11,7 @@ import type {
 } from 'n8n-workflow';
 import { NodeApiError, NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 import { collectPages } from './paging';
+import { postSyncerReason } from './apiErrors';
 import { buildCreatePostBody, buildUpdatePostBody, parseMediaEntries } from './postBuilder';
 import type { CurrentPost, PostPayloadInput } from './postBuilder';
 
@@ -36,19 +37,13 @@ async function apiRequest(
 }
 
 /**
- * The item a failed request gives with Continue (or an error output) on. For an answer from PostSyncer, n8n's
- * NodeApiError has its general text for the status as the message ("Your request is invalid…") and PostSyncer's
- * own message as the description, so the description is the reason a workflow can show. Read by its fields, not
- * `instanceof`, so it holds whichever copy of n8n-workflow made the error.
+ * The item a failed request gives with Continue (or an error output) on: PostSyncer's own reason when it answered.
  *
  * The item has only `error`: n8n sends an item to the error output only when its keys are among error, message and
  * details (WorkflowExecute.handleNodeErrorOutput), so any other key would send a refused post down Success.
  */
 function failedItem(error: unknown): IDataObject {
-	const message = error instanceof Error ? error.message : String(error);
-	const { httpCode, description } = (error ?? {}) as { httpCode?: unknown; description?: unknown };
-	const fromApi = typeof httpCode === 'string' && httpCode !== '' && typeof description === 'string' && description.trim() !== '';
-	return { error: fromApi ? (description as string).trim() : message };
+	return { error: postSyncerReason(error) ?? (error instanceof Error ? error.message : String(error)) };
 }
 
 /**

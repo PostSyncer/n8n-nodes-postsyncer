@@ -1,7 +1,8 @@
 import { createHmac } from 'crypto';
 import { existsSync, readFileSync } from 'fs';
 import { resolve } from 'path';
-import type { IDataObject, IHookFunctions, IWebhookFunctions, INodePropertyOptions } from 'n8n-workflow';
+import type { IDataObject, IHookFunctions, INode, IWebhookFunctions, INodePropertyOptions, JsonObject } from 'n8n-workflow';
+import { NodeApiError } from 'n8n-workflow';
 import { describe, expect, it } from 'vitest';
 import { PostSyncerTrigger } from '../nodes/PostSyncer/PostSyncerTrigger.node';
 
@@ -19,8 +20,11 @@ const rawBody = JSON.stringify({
 
 type Request = { method: string; url: string; body?: IDataObject };
 
-/** A hook context like n8n's, with PostSyncer's answers to the node's requests, recording each request. */
-function hookContext(staticData: IDataObject, hooks: IDataObject[]) {
+/**
+ * A hook context like n8n's, with PostSyncer's answers to the node's requests, recording each request.
+ * `failing` is what n8n's request helper throws for a method.
+ */
+function hookContext(staticData: IDataObject, hooks: IDataObject[], failing: Record<string, Error> = {}) {
 	const requests: Request[] = [];
 	const context = {
 		getWorkflowStaticData: () => staticData,
@@ -32,6 +36,7 @@ function hookContext(staticData: IDataObject, hooks: IDataObject[]) {
 		helpers: {
 			httpRequestWithAuthentication: async (_credential: string, request: Request) => {
 				requests.push({ method: request.method, url: request.url, body: request.body });
+				if (failing[request.method]) throw failing[request.method];
 				if (request.method === 'GET') return hooks;
 				if (request.method === 'POST') return { id: 78, url: HOOK_URL, active: true, secret: NEW_SECRET };
 				return { message: 'Webhook deleted.' };
@@ -139,6 +144,80 @@ describe('n8n PostSyncer Trigger: only PostSyncer starts it', () => {
 
 		expect(staticData).toEqual({ webhookId: 77, webhookSecret: SECRET });
 		expect(requests.map((r) => r.method)).toEqual(['GET']);
+	});
+});
+
+// n8n shows only an error's message when a workflow can't be published ("Error in node …: <message>").
+describe('n8n PostSyncer Trigger: why a workflow could not be published', () => {
+	const REASON =
+		"This API key can't send direct messages anywhere. Give it the messages:read permission, or leave out message.received.";
+	const node = { name: 'PostSyncer Trigger' } as INode;
+
+	/** What n8n's httpRequestWithAuthentication throws for PostSyncer's refusal: the reason is its description. */
+	function refusal(status: number, message: string): NodeApiError {
+		const response = { status, data: { message } };
+		return new NodeApiError(node, { message: `Request failed with status code ${status}`, httpCode: String(status), response } as unknown as JsonObject);
+	}
+
+	async function thrownBy(run: () => Promise<unknown>): Promise<NodeApiError> {
+		try {
+			await run();
+		} catch (error) {
+			return error as NodeApiError;
+		}
+		throw new Error('nothing was thrown');
+	}
+
+	it('the refusal n8n makes keeps the reason out of its message', () => {
+		expect(refusal(422, REASON).message).not.toContain('messages:read');
+		expect(refusal(422, REASON).description).toBe(REASON);
+	});
+
+	it.each([
+		['adding the webhook', 'POST', 422, []],
+		['reading the webhooks', 'GET', 403, []],
+		['replacing a webhook at its address', 'DELETE', 403, [{ id: 77, url: HOOK_URL, active: true }]],
+	])("says PostSyncer's reason when it refuses %s", async (_what, method, status, hooks) => {
+		const { context } = hookContext({}, hooks, { [method]: refusal(status, REASON) });
+
+		const error = await thrownBy(() => activate(context));
+
+		expect(error).toBeInstanceOf(NodeApiError);
+		expect(error.message).toBe(REASON);
+		expect(error.httpCode).toBe(String(status));
+	});
+
+	it("says PostSyncer's reason when it refuses to delete the webhook, and keeps the webhook's secret", async () => {
+		const staticData: IDataObject = { webhookId: 77, webhookSecret: SECRET };
+		const { context } = hookContext(staticData, [], { DELETE: refusal(403, REASON) });
+
+		const error = await thrownBy(() => new PostSyncerTrigger().webhookMethods.default.delete.call(context));
+
+		expect(error.message).toBe(REASON);
+		expect(staticData).toEqual({ webhookId: 77, webhookSecret: SECRET });
+	});
+
+	it.each([
+		['an error page instead of an answer', 502, '<html><body>Bad gateway</body></html>'],
+		['a page that blocks the request', 403, '<!DOCTYPE html><title>Just a moment...</title>'],
+		['a fault of its own', 500, { message: 'Server Error' }],
+		['a wrong API key', 401, { message: 'Unauthenticated.' }],
+	])("keeps n8n's own words for %s", async (_what, status, data) => {
+		const failed = Object.assign(new Error(`Request failed with status code ${status}`), { isAxiosError: true, response: { status, data } });
+		const fromN8n = new NodeApiError(node, failed as unknown as JsonObject);
+		const { context } = hookContext({}, [], { POST: fromN8n });
+
+		const error = await thrownBy(() => activate(context));
+
+		expect(error.message).toBe(fromN8n.message);
+		expect(error.message).not.toMatch(/status code|Server Error|Unauthenticated/);
+	});
+
+	it("keeps n8n's own words when PostSyncer gave no answer", async () => {
+		const offline = new NodeApiError(node, { message: 'connect ECONNREFUSED 127.0.0.1:443', code: 'ECONNREFUSED' } as unknown as JsonObject);
+		const { context } = hookContext({}, [], { POST: offline });
+
+		expect((await thrownBy(() => activate(context))).message).toBe(offline.message);
 	});
 });
 

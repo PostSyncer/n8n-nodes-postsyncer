@@ -41,7 +41,7 @@ The node and the trigger share one credential, **PostSyncer API**.
    | Comment → Get Many | `comments:read` |
    | Comment → Create / Reply | `comments:create` |
    | Analytics, every operation | `analytics:read` |
-   | PostSyncer Trigger | `webhooks:read`, `webhooks:create` and `webhooks:delete` |
+   | PostSyncer Trigger | `webhooks:read`, `webhooks:create` and `webhooks:delete`. Add `messages:read` for **Message Received**. |
 
    The full list is in [Authentication](https://postsyncer.com/docs/essentials/authentication#permissions).
 3. In n8n, create a **PostSyncer API** credential and paste the key into **API Key**.

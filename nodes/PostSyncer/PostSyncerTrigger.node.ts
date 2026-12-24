@@ -1,15 +1,16 @@
 import type {
 	IDataObject,
 	IHookFunctions,
+	IHttpRequestOptions,
 	ILoadOptionsFunctions,
 	INodePropertyOptions,
 	INodeType,
 	INodeTypeDescription,
 	IWebhookFunctions,
 	IWebhookResponseData,
-	JsonObject,
 } from 'n8n-workflow';
-import { NodeApiError, NodeConnectionTypes } from 'n8n-workflow';
+import { NodeConnectionTypes } from 'n8n-workflow';
+import { withPostSyncerReason } from './apiErrors';
 import { verifyPostSyncerWebhookSignature } from './webhookSignature';
 
 const WEBHOOK_EVENT_OPTIONS: INodePropertyOptions[] = [
@@ -26,6 +27,7 @@ const WEBHOOK_EVENT_OPTIONS: INodePropertyOptions[] = [
 	{ name: 'Comment Mentioned', value: 'comment.mentioned' },
 	{ name: 'Comment Moderated', value: 'comment.moderated' },
 	{ name: 'Mention Received', value: 'mention.received' },
+	{ name: 'Message Received', value: 'message.received' },
 	{ name: 'Inbox Assigned', value: 'inbox.assigned' },
 	{ name: 'Inbox Updated', value: 'inbox.updated' },
 	{ name: 'Share Comment Received', value: 'share.comment_received' },
@@ -50,7 +52,17 @@ const WEBHOOK_EVENT_OPTIONS: INodePropertyOptions[] = [
 	{ name: 'Automation Paused', value: 'automation.paused' },
 	{ name: 'Automation Stopped', value: 'automation.stopped' },
 	{ name: 'Automation Email Collected', value: 'automation.email_collected' },
+	{ name: 'Automation Alert', value: 'automation.alert' },
 ];
+
+/** A request about the trigger's webhook. A refusal says PostSyncer's reason, which n8n shows when it can't publish. */
+async function webhookRequest(ctx: IHookFunctions, options: IHttpRequestOptions): Promise<unknown> {
+	try {
+		return await ctx.helpers.httpRequestWithAuthentication.call(ctx, 'postSyncerApi', { ...options, json: true });
+	} catch (error) {
+		throw withPostSyncerReason(ctx.getNode(), error);
+	}
+}
 
 export class PostSyncerTrigger implements INodeType {
 	description: INodeTypeDescription = {
@@ -149,11 +161,10 @@ export class PostSyncerTrigger implements INodeType {
 				const credentials = await this.getCredentials('postSyncerApi');
 				const baseUrl = String(credentials.baseUrl || 'https://postsyncer.com/api/v1').replace(/\/+$/, '');
 
-				const hooks = (await this.helpers.httpRequestWithAuthentication.call(this, 'postSyncerApi', {
+				const hooks = (await webhookRequest(this, {
 					method: 'GET',
 					url: `${baseUrl}/webhooks`,
 					qs: { workspace_id: workspaceId },
-					json: true,
 				})) as Array<{ id: number; url: string; active: boolean }>;
 
 				if (!Array.isArray(hooks)) return false;
@@ -168,15 +179,7 @@ export class PostSyncerTrigger implements INodeType {
 				}
 
 				for (const hook of atThisAddress) {
-					try {
-						await this.helpers.httpRequestWithAuthentication.call(this, 'postSyncerApi', {
-							method: 'DELETE',
-							url: `${baseUrl}/webhooks/${hook.id}`,
-							json: true,
-						});
-					} catch (error) {
-						throw new NodeApiError(this.getNode(), error as JsonObject);
-					}
+					await webhookRequest(this, { method: 'DELETE', url: `${baseUrl}/webhooks/${hook.id}` });
 				}
 
 				delete webhookData.webhookId;
@@ -192,7 +195,7 @@ export class PostSyncerTrigger implements INodeType {
 				const credentials = await this.getCredentials('postSyncerApi');
 				const baseUrl = String(credentials.baseUrl || 'https://postsyncer.com/api/v1').replace(/\/+$/, '');
 
-				const created = (await this.helpers.httpRequestWithAuthentication.call(this, 'postSyncerApi', {
+				const created = (await webhookRequest(this, {
 					method: 'POST',
 					url: `${baseUrl}/webhooks`,
 					body: {
@@ -201,7 +204,6 @@ export class PostSyncerTrigger implements INodeType {
 						url: webhookUrl,
 						events,
 					},
-					json: true,
 				})) as { id?: number; secret?: string };
 
 				if (!created?.id) return false;
@@ -218,15 +220,7 @@ export class PostSyncerTrigger implements INodeType {
 				const credentials = await this.getCredentials('postSyncerApi');
 				const baseUrl = String(credentials.baseUrl || 'https://postsyncer.com/api/v1').replace(/\/+$/, '');
 
-				try {
-					await this.helpers.httpRequestWithAuthentication.call(this, 'postSyncerApi', {
-						method: 'DELETE',
-						url: `${baseUrl}/webhooks/${webhookData.webhookId}`,
-						json: true,
-					});
-				} catch (error) {
-					throw new NodeApiError(this.getNode(), error as JsonObject);
-				}
+				await webhookRequest(this, { method: 'DELETE', url: `${baseUrl}/webhooks/${webhookData.webhookId}` });
 
 				delete webhookData.webhookId;
 				delete webhookData.webhookSecret;
