@@ -28,5 +28,9 @@ export function withPostSyncerReason(node: INode, error: unknown): NodeApiError 
 	const refused = httpCode.startsWith('4') && httpCode !== '401';
 	if (reason === null || NO_REASON.test(reason) || !refused) return new NodeApiError(node, error as JsonObject);
 
-	return new NodeApiError(node, { message: reason, httpCode }, { message: reason, httpCode });
+	const refusal = new NodeApiError(node, { message: reason, httpCode }, { message: reason, httpCode });
+	// Again: NodeApiError puts its own text in place of a message with an error code in it, even inside a word
+	// (EPERM in a workspace named "KeeperMedia").
+	refusal.message = reason;
+	return refusal;
 }

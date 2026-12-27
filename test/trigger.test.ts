@@ -187,6 +187,14 @@ describe('n8n PostSyncer Trigger: why a workflow could not be published', () => 
 		expect(error.httpCode).toBe(String(status));
 	});
 
+	// n8n looks for error codes anywhere in a message it is given, inside words too: "KeeperMedia" has EPERM in it.
+	it.each(['KeeperMedia', 'Preexisting clients', 'Reaccess Health'])("says PostSyncer's reason when it names %s", async (name) => {
+		const reason = `Your role in ${name} can't change notifications.`;
+		const { context } = hookContext({}, [], { POST: refusal(403, reason) });
+
+		expect((await thrownBy(() => activate(context))).message).toBe(reason);
+	});
+
 	it("says PostSyncer's reason when it refuses to delete the webhook, and keeps the webhook's secret", async () => {
 		const staticData: IDataObject = { webhookId: 77, webhookSecret: SECRET };
 		const { context } = hookContext(staticData, [], { DELETE: refusal(403, REASON) });

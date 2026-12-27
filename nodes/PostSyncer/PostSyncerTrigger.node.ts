@@ -19,6 +19,7 @@ const WEBHOOK_EVENT_OPTIONS: INodePropertyOptions[] = [
 	{ name: 'Post Failed', value: 'post.failed' },
 	{ name: 'Post Account Published', value: 'post.account_published' },
 	{ name: 'Post Account Failed', value: 'post.account_failed' },
+	{ name: 'Post TikTok Inbox Live', value: 'post.tiktok_inbox_live' },
 	{ name: 'Post Scheduled', value: 'post.scheduled' },
 	{ name: 'Post Deleted', value: 'post.deleted' },
 	{ name: 'Post Needs Media', value: 'post.needs_media' },
